@@ -1,0 +1,17 @@
+# .NET build artifacts
+acr-bridge/AcrBridge/bin/
+acr-bridge/AcrBridge/obj/
+acr-bridge/AcrBridge/.vs/
+acr-bridge/AcrBridge/*.user
+acr-bridge/AcrBridge/*.suo
+acr-bridge/AcrBridge/*.userprefs
+
+# Rust build artifacts
+dualsenseX/target/
+
+# Optional editor/temp files
+.vscode/
+.idea/
+*~
+*.swp
+*.tmp
