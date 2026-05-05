@@ -6,9 +6,15 @@ use gtk4::{
 };
 use glib::clone;
 use tokio::sync::{broadcast, watch};
+use crate::controller_input::ControllerInputState;
 use crate::protocol::dsx::DsxPacket;
 
-pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, mut device_rx: watch::Receiver<Option<String>>) {
+pub fn build_ui(
+    app: &Application,
+    mut rx: broadcast::Receiver<DsxPacket>,
+    mut device_rx: watch::Receiver<Option<String>>,
+    mut input_rx: watch::Receiver<ControllerInputState>,
+) {
     let window = ApplicationWindow::builder()
         .application(app)
         .title("DualSense Linux")
@@ -55,8 +61,22 @@ pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, mut d
     let port_label = Label::new(Some("Listening on port: 6969"));
     port_label.set_halign(gtk4::Align::Start);
 
+    let trigger_status = Label::new(Some("Triggers: L2=unknown  R2=unknown"));
+    trigger_status.set_halign(gtk4::Align::Start);
+
+    let stick_status = Label::new(Some("Sticks: left=unknown  right=unknown"));
+    stick_status.set_halign(gtk4::Align::Start);
+
+    let buttons_status = Label::new(Some(
+        "Buttons: cross=unknown  circle=unknown  square=unknown  triangle=unknown  l1=unknown  r1=unknown"
+    ));
+    buttons_status.set_halign(gtk4::Align::Start);
+
     info_box.append(&device_label);
     info_box.append(&port_label);
+    info_box.append(&trigger_status);
+    info_box.append(&stick_status);
+    info_box.append(&buttons_status);
     root.append(&info_box);
     root.append(&Separator::new(Orientation::Horizontal));
 
@@ -113,6 +133,59 @@ pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, mut d
         }
     });
 
+    // --- Update live input state labels ---
+    let trigger_status_clone = trigger_status.clone();
+    let stick_status_clone = stick_status.clone();
+    let buttons_status_clone = buttons_status.clone();
+    glib::spawn_future_local(async move {
+        while input_rx.changed().await.is_ok() {
+            let state = input_rx.borrow().clone();
+
+            let left_trigger_text = state
+                .left_trigger
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "unknown".into());
+            let right_trigger_text = state
+                .right_trigger
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "unknown".into());
+            trigger_status_clone.set_text(&format!(
+                "Triggers: L2={}  R2={}",
+                left_trigger_text,
+                right_trigger_text,
+            ));
+
+            let left_stick_text = state
+                .left_stick
+                .map(|(x, y)| format!("({},{})", x, y))
+                .unwrap_or_else(|| "unknown".into());
+            let right_stick_text = state
+                .right_stick
+                .map(|(x, y)| format!("({},{})", x, y))
+                .unwrap_or_else(|| "unknown".into());
+            stick_status_clone.set_text(&format!(
+                "Sticks: left={}  right={}",
+                left_stick_text,
+                right_stick_text,
+            ));
+
+            let button_text = |value: Option<bool>| match value {
+                Some(true) => String::from("down"),
+                Some(false) => String::from("up"),
+                None => String::from("unknown"),
+            };
+            buttons_status_clone.set_text(&format!(
+                "Buttons: cross={}  circle={}  square={}  triangle={}  l1={}  r1={}",
+                button_text(state.cross),
+                button_text(state.circle),
+                button_text(state.square),
+                button_text(state.triangle),
+                button_text(state.l1),
+                button_text(state.r1),
+            ));
+        }
+    });
+
     // --- Receive packets and update log ---
     let (gtx, grx) = async_channel::unbounded::<DsxPacket>();
 
@@ -131,11 +204,11 @@ pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, mut d
         while let Ok(packet) = grx.recv().await {
             for instruction in &packet.instructions {
                 let text = format!(
-                "type:{} trigger:{:?} mode:{:?} forces:{:?}",
-                instruction.kind,
-                instruction.trigger(),
-                instruction.mode(),
-                instruction.forces(),
+                    "type:{} trigger:{:?} mode:{:?} forces:{:?}",
+                    instruction.kind,
+                    instruction.trigger(),
+                    instruction.mode(),
+                    instruction.forces(),
                 );
                 let row = ListBoxRow::new();
                 let lbl = Label::new(Some(&text));

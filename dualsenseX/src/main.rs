@@ -1,9 +1,11 @@
 mod protocol;
 mod udp_listener;
 mod controller;
+mod controller_input;
 mod ui;
 
 use controller::Controller;
+use controller_input::ControllerInputState;
 use gtk4::prelude::*;
 use gtk4::Application;
 use std::sync::Arc;
@@ -26,9 +28,12 @@ async fn main() -> anyhow::Result<()> {
 
     let device_state = Arc::new(RwLock::new(device.clone()));
     let (device_tx, device_rx) = watch::channel(device.clone());
+    let (input_tx, input_rx) = watch::channel(ControllerInputState::default());
     let ctrl = Controller::new(device_state.clone());
     let (listener, rx) = udp_listener::UdpListener::new(6969);
     let rx2 = listener.tx_handle();
+
+    controller_input::spawn_monitor(input_tx);
 
     tokio::spawn(async move {
         listener.run().await.expect("listener failed");
@@ -80,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
         .build();
 
     app.connect_activate(move |app| {
-        ui::build_ui(app, rx2.subscribe(), device_rx.clone());
+        ui::build_ui(app, rx2.subscribe(), device_rx.clone(), input_rx.clone());
     });
 
     app.run();
