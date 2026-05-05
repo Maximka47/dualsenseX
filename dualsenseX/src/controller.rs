@@ -1,8 +1,10 @@
+use std::sync::Arc;
 use tokio::process::Command;
+use tokio::sync::RwLock;
 use crate::protocol::dsx::Instruction;
 
 pub struct Controller {
-    pub device: Option<String>,
+    pub device: Arc<RwLock<Option<String>>>,
 }
 
 pub async fn detect_device() -> Option<String> {
@@ -28,7 +30,7 @@ pub async fn detect_device() -> Option<String> {
 }
 
 impl Controller {
-    pub fn new(device: Option<String>) -> Self {
+    pub fn new(device: Arc<RwLock<Option<String>>>) -> Self {
         Self { device }
     }
 
@@ -120,10 +122,14 @@ impl Controller {
     }
 
     async fn run_dualsensectl(&self, args: Vec<String>) {
+        let device = self.device.read().await;
         let mut cmd = Command::new("dualsensectl");
 
-        if let Some(device) = &self.device {
+        if let Some(device) = &*device {
             cmd.arg("-d").arg(device);
+        } else {
+            tracing::warn!("No controller connected, skipping dualsensectl command");
+            return;
         }
 
         cmd.args(&args);

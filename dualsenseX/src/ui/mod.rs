@@ -5,10 +5,10 @@ use gtk4::{
     ListBoxRow, Orientation, ScrolledWindow, Separator, Switch,
 };
 use glib::clone;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use crate::protocol::dsx::DsxPacket;
 
-pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, device: Option<String>) {
+pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, mut device_rx: watch::Receiver<Option<String>>) {
     let window = ApplicationWindow::builder()
         .application(app)
         .title("DualSense Linux")
@@ -48,7 +48,7 @@ pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, devic
 
     let device_label = Label::new(Some(&format!(
         "Controller: {}",
-        device.as_deref().unwrap_or("Not detected")
+        device_rx.borrow().as_deref().unwrap_or("Not detected")
     )));
     device_label.set_halign(gtk4::Align::Start);
 
@@ -96,6 +96,22 @@ pub fn build_ui(app: &Application, mut rx: broadcast::Receiver<DsxPacket>, devic
 
     window.set_child(Some(&root));
     window.present();
+
+    // --- Update controller connection label ---
+    let device_label_clone = device_label.clone();
+    glib::spawn_future_local(async move {
+        loop {
+            if device_rx.changed().await.is_err() {
+                break;
+            }
+            let device = device_rx.borrow().clone();
+            let text = format!(
+                "Controller: {}",
+                device.as_deref().unwrap_or("Not detected")
+            );
+            device_label_clone.set_text(&text);
+        }
+    });
 
     // --- Receive packets and update log ---
     let (gtx, grx) = async_channel::unbounded::<DsxPacket>();

@@ -6,6 +6,9 @@ mod ui;
 use controller::Controller;
 use gtk4::prelude::*;
 use gtk4::Application;
+use std::sync::Arc;
+use tokio::sync::{watch, RwLock};
+use tokio::time::Duration;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -21,7 +24,9 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("No controller detected, trigger effects will be skipped");
     }
 
-    let ctrl = Controller::new(device.clone());
+    let device_state = Arc::new(RwLock::new(device.clone()));
+    let (device_tx, device_rx) = watch::channel(device.clone());
+    let ctrl = Controller::new(device_state.clone());
     let (listener, rx) = udp_listener::UdpListener::new(6969);
     let rx2 = listener.tx_handle();
 
@@ -53,14 +58,29 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
+    {
+        let device_state = device_state.clone();
+        let device_tx = device_tx.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let detected = controller::detect_device().await;
+                let mut state = device_state.write().await;
+                if *state != detected {
+                    *state = detected.clone();
+                    let _ = device_tx.send(detected.clone());
+                }
+            }
+        });
+    }
+
     // GTK must run on main thread
     let app = Application::builder()
         .application_id("com.dualsense.linux")
         .build();
 
-    let device_clone = device.clone();
     app.connect_activate(move |app| {
-        ui::build_ui(app, rx2.subscribe(), device_clone.clone());
+        ui::build_ui(app, rx2.subscribe(), device_rx.clone());
     });
 
     app.run();
