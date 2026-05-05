@@ -7,7 +7,7 @@ acr-bridge/AcrBridge/*.suo
 acr-bridge/AcrBridge/*.userprefs
 
 # Rust build artifacts
-dualsenseX/target/
+dualsenseX-linux/target/
 
 # Optional editor/temp files
 .vscode/
