@@ -33,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
     let (listener, rx) = udp_listener::UdpListener::new(6969);
     let rx2 = listener.tx_handle();
 
-    controller_input::spawn_monitor(input_tx);
+    // controller_input::spawn_monitor(input_tx);
 
     tokio::spawn(async move {
         listener.run().await.expect("listener failed");
